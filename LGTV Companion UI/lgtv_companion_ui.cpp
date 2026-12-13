@@ -585,7 +585,22 @@ LRESULT CALLBACK WndMainProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPar
 				SetupDiGetDeviceProperty(DeviceInfoSet, &DeviceInfoData, pDevPropKey, &PropType, unicode_buffer.data(), required_size, nullptr, 0);
 				std::wstring FriendlyName;
 				FriendlyName = ((PWCHAR)unicode_buffer.data()); //NAME
-				if (FriendlyName.find(L"[LG]", 0) != std::wstring::npos)
+				// Also match on manufacturer ("LG" / "LG Electronics."), since a TV the user has
+				// renamed no longer carries the default "[LG] webOS TV ..." friendly name.
+				bool IsLgDevice = FriendlyName.find(L"[LG]", 0) != std::wstring::npos;
+				if (!IsLgDevice)
+				{
+					DWORD manufacturer_size = 0;
+					SetupDiGetDeviceProperty(DeviceInfoSet, &DeviceInfoData, &DEVPKEY_Device_Manufacturer, &PropType, nullptr, 0, &manufacturer_size, 0);
+					if (manufacturer_size > 2)
+					{
+						std::vector<BYTE> manufacturer_buffer(manufacturer_size + sizeof(wchar_t), 0);
+						SetupDiGetDeviceProperty(DeviceInfoSet, &DeviceInfoData, &DEVPKEY_Device_Manufacturer, &PropType, manufacturer_buffer.data(), manufacturer_size, nullptr, 0);
+						std::wstring Manufacturer = ((PWCHAR)manufacturer_buffer.data());
+						IsLgDevice = Manufacturer == L"LG" || Manufacturer.find(L"LG ", 0) == 0;
+					}
+				}
+				if (IsLgDevice)
 				{
 					pDevPropKey = (PDEVPROPKEY)(&PKEY_PNPX_IpAddress);
 					SetupDiGetDeviceProperty(DeviceInfoSet, &DeviceInfoData, pDevPropKey, &PropType, nullptr, 0, &required_size, 0);
@@ -736,9 +751,9 @@ LRESULT CALLBACK WndMainProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPar
 			for (auto& Dev : Prefs.devices_)
 			{
 				bool bFound = false;
-				for (auto& IP : IPs)
+				for (auto& LocalIP : IPs)
 				{
-					std::vector<std::string> temp = tools::stringsplit(IP, "/");
+					std::vector<std::string> temp = tools::stringsplit(LocalIP, "/");
 					std::string IP, CIRD;
 					if (temp.size() > 1)
 					{
