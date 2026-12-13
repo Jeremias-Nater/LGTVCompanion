@@ -20,6 +20,20 @@ namespace
 		value.assign(size + sizeof(wchar_t), 0);
 		return SetupDiGetDeviceProperty(set, &data, key, &type, value.data(), size, nullptr, 0) != 0;
 	}
+
+	// A device is an LG TV if Windows reports LG as its manufacturer ("LG" or "LG Electronics."),
+	// or if its friendly name contains "[LG]". Checking the manufacturer matters because users can
+	// rename their TV (e.g. to "Living Room TV"), which removes the "[LG] webOS TV" default name.
+	bool isLgDevice(HDEVINFO set, SP_DEVINFO_DATA& data, const std::wstring& friendly_name)
+	{
+		if (friendly_name.find(L"[LG]") != std::wstring::npos)
+			return true;
+		std::vector<BYTE> manufacturer_buffer;
+		if (!readProperty(set, data, &DEVPKEY_Device_Manufacturer, 3, manufacturer_buffer))
+			return false;
+		std::wstring manufacturer = (PWCHAR)manufacturer_buffer.data();
+		return manufacturer == L"LG" || manufacturer.find(L"LG ") == 0;
+	}
 }
 
 namespace scanner
@@ -39,7 +53,7 @@ namespace scanner
 			if (!readProperty(set, data, &DEVPKEY_Device_FriendlyName, 3, name_buffer))
 				continue;
 			std::wstring friendly_name = (PWCHAR)name_buffer.data();
-			if (friendly_name.find(L"[LG]") == std::wstring::npos)
+			if (!isLgDevice(set, data, friendly_name))
 				continue;
 			if (!readProperty(set, data, (const DEVPROPKEY*)&PKEY_PNPX_IpAddress, 3, ip_buffer))
 				continue;
